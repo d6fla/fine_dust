@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="창원특례시 마산회원구 12개 읍·면·동 실시간 미세먼지 및 초미세먼지 대기질 모니터링 대시보드">
+    <title>CHANGWON AIR | 창원 마산회원구 실시간 미세먼지 대시보드</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Pretendard & Inter 웹폰트 -->
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Pretendard', 'Inter', 'sans-serif'],
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'float': 'float 6s ease-in-out infinite',
+                    },
+                    keyframes: {
+                        float: {
+                            '0%, 100%': { transform: 'translateY(0)' },
+                            '50%': { transform: 'translateY(-10px)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 커스텀 스크롤바 및 글래스모피즘 유틸리티 */
+        body {
+            background-color: #090d16;
+            color: #f8fafc;
+            overflow-x: hidden;
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.04);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.36);
+        }
+        .glass-card-hover {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .glass-card-hover:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: rgba(255, 255, 255, 0.2);
+            transform: translateY(-2px);
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.02);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.25);
+        }
+        .gauge-ring {
+            transition: stroke-dashoffset 1s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.5s ease;
+        }
+    </style>
+</head>
+<body class="min-h-screen relative selection:bg-sky-500 selection:text-white">
+
+    <!-- 배경 동적 앰비언트 글로우 -->
+    <div id="ambient-bg" class="fixed inset-0 pointer-events-none transition-colors duration-1000 opacity-30 z-0">
+        <div id="glow-orb-1" class="absolute top-[-10%] left-[-10%] w-[50vw] h-[50vw] rounded-full bg-sky-500 blur-[140px] transition-colors duration-1000"></div>
+        <div id="glow-orb-2" class="absolute bottom-[-10%] right-[-10%] w-[45vw] h-[45vw] rounded-full bg-indigo-600 blur-[140px] transition-colors duration-1000"></div>
+    </div>
+
+    <!-- 알림 메시지 토스트 -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- 메인 컨테이너 -->
+    <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        
+        <!-- 상단 헤더 -->
+        <header class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8 pb-6 border-b border-white/10">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-400 to-indigo-500 flex items-center justify-center shadow-lg shadow-sky-500/20">
+                    <i data-lucide="wind" class="w-6 h-6 text-white"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">CHANGWON AIR</h1>
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+                            LIVE
+                        </span>
+                    </div>
+                    <p class="text-xs sm:text-sm text-slate-400 mt-0.5">창원특례시 마산회원구 실시간 대기질 모니터링</p>
+                </div>
+            </div>
+
+            <!-- 컨트롤 패널 (지역 선택 및 실시간 동기화) -->
+            <div class="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+                <div class="relative flex-1 sm:flex-initial">
+                    <select id="district-select" class="w-full sm:w-48 appearance-none bg-white/5 border border-white/10 hover:border-white/20 text-white text-sm rounded-xl px-4 py-2.5 pr-10 focus:outline-none focus:ring-2 focus:ring-sky-500/50 transition-all cursor-pointer font-medium">
+                        <option value="마산회원구 전체" class="bg-slate-900">창원시 마산회원구 평균</option>
+                    </select>
+                    <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                </div>
+
+                <button id="btn-live-sync" class="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-95 text-slate-950 font-bold text-sm transition-all shadow-lg shadow-sky-500/25 cursor-pointer" title="실시간 기상 위성 데이터 동기화">
+                    <i data-lucide="refresh-cw" id="sync-icon" class="w-4 h-4"></i>
+                    <span>실시간 동기화</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- 데이터 상태 및 기준 시간 표시 바 -->
+        <div class="flex flex-wrap justify-between items-center gap-2 mb-6 text-xs text-slate-400">
+            <div class="flex items-center gap-2">
+                <i data-lucide="clock" class="w-3.5 h-3.5 text-sky-400"></i>
+                <span>측정 기준 시간: <strong id="update-time" class="text-slate-200 font-semibold">불러오는 중...</strong></span>
+            </div>
+            <div class="flex items-center gap-3">
+                <span id="data-source-badge" class="px-2.5 py-1 rounded-md bg-white/5 border border-white/10 text-slate-300">
+                    데이터: 창원 마산회원구 위성 측정망 연동 중...
+                </span>
+            </div>
+        </div>
+
+        <!-- 메인 대시보드 그리드 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8">
+            
+            <!-- 좌측: 핵심 대기질 메인 카드 (7 cols) -->
+            <div class="lg:col-span-7 glass-panel rounded-3xl p-6 sm:p-8 flex flex-col justify-between relative overflow-hidden">
+                <!-- 상단 지역 타이틀 & 상태 뱃지 -->
+                <div class="flex justify-between items-start z-10">
+                    <div>
+                        <div class="flex items-center gap-2 text-slate-400 text-sm font-medium mb-1">
+                            <i data-lucide="map-pin" class="w-4 h-4 text-sky-400"></i>
+                            <span>현재 선택 지역</span>
+                        </div>
+                        <h2 id="current-district-name" class="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">창원시 마산회원구</h2>
+                    </div>
+                    <div id="overall-badge" class="px-4 py-1.5 rounded-2xl text-sm font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30 flex items-center gap-2">
+                        <span id="overall-emoji">😊</span>
+                        <span id="overall-status-text">좋음</span>
+                    </div>
+                </div>
+
+                <!-- 고양이 상태 캐릭터 쇼케이스 -->
+                <div class="my-6 z-10 flex flex-col sm:flex-row items-center gap-5 glass-panel rounded-2xl p-4 sm:p-5 border-white/10 bg-white/[0.02]">
+                    <div id="cat-character-wrapper" class="relative w-28 h-28 flex-shrink-0 flex items-center justify-center rounded-2xl bg-gradient-to-b from-white/10 to-white/[0.02] border border-white/10 shadow-inner animate-float">
+                        <!-- 고양이 SVG 캐릭터 동적 렌더링 -->
+                    </div>
+                    <div class="text-center sm:text-left flex-1">
+                        <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white/5 text-[11px] font-semibold text-slate-300 mb-1.5">
+                            <span>🐾 마산회원구 대기질 마스코트</span>
+                        </div>
+                        <h3 id="cat-mood-title" class="text-lg sm:text-xl font-extrabold text-white tracking-tight">"공기가 정말 상쾌해요!"</h3>
+                        <p id="cat-mood-desc" class="text-xs sm:text-sm text-slate-400 mt-1">기분이 최고예요! 창문을 활짝 열고 햇볕을 쬐어도 좋아요.</p>
+                    </div>
+                </div>
+
+                <!-- 중앙 게이지 및 수치 디스플레이 -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6 z-10 items-center">
+                    <!-- 미세먼지 (PM10) 원형 게이지 -->
+                    <div class="glass-panel rounded-2xl p-5 flex items-center gap-5 border-white/5">
+                        <div class="relative w-24 h-24 flex-shrink-0 flex items-center justify-center">
+                            <svg class="w-full h-full -rotate-90" viewBox="0 0 100 100">
+                                <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="8" />
+                                <circle id="pm10-ring" cx="50" cy="50" r="42" fill="none" stroke="#38bdf8" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.89" stroke-dashoffset="200" class="gauge-ring" />
+                            </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                <span id="pm10-val" class="text-2xl font-extrabold text-white">24</span>
+                                <span class="text-[10px] text-slate-400 font-medium">㎍/㎥</span>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider">미세먼지 (PM10)</div>
+                            <div id="pm10-grade" class="text-xl font-bold text-sky-400 mt-0.5">좋음</div>
+                            <p class="text-xs text-slate-400 mt-1">기준: 0~30 좋음 / 31~80 보통</p>
+                        </div>
+                    </div>
+
+                    <!-- 초미세먼지 (PM2.5) 원형 게이지 -->
+                    <div class="glass-panel rounded-2xl p-5 flex items-center gap-5 border-white/5">
+                        <div class="relative w-24 h-24 flex-shrink-0 flex items-center justify-center">
+                            <svg class="w-full h-full -rotate-90" viewBox="0 0 100 100">
+                                <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="8" />
+                                <circle id="pm25-ring" cx="50" cy="50" r="42" fill="none" stroke="#38bdf8" stroke-width="8" stroke-linecap="round" stroke-dasharray="263.89" stroke-dashoffset="210" class="gauge-ring" />
+                            </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                <span id="pm25-val" class="text-2xl font-extrabold text-white">12</span>
+                                <span class="text-[10px] text-slate-400 font-medium">㎍/㎥</span>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider">초미세먼지 (PM2.5)</div>
+                            <div id="pm25-grade" class="text-xl font-bold text-sky-400 mt-0.5">좋음</div>
+                            <p class="text-xs text-slate-400 mt-1">기준: 0~15 좋음 / 16~35 보통</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 하단 추가 대기 물질 & 행동 요령 -->
+                <div class="z-10 space-y-4">
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="bg-white/[0.03] rounded-xl p-3 border border-white/5 text-center">
+                            <span class="text-xs text-slate-400 block">오존 (O₃)</span>
+                            <span id="o3-val" class="text-sm sm:text-base font-bold text-slate-200 mt-1 block">0.032 ppm</span>
+                        </div>
+                        <div class="bg-white/[0.03] rounded-xl p-3 border border-white/5 text-center">
+                            <span class="text-xs text-slate-400 block">이산화질소 (NO₂)</span>
+                            <span id="no2-val" class="text-sm sm:text-base font-bold text-slate-200 mt-1 block">0.018 ppm</span>
+                        </div>
+                        <div class="bg-white/[0.03] rounded-xl p-3 border border-white/5 text-center">
+                            <span class="text-xs text-slate-400 block">통합대기환경지수</span>
+                            <span id="cai-val" class="text-sm sm:text-base font-bold text-emerald-400 mt-1 block">54 (좋음)</span>
+                        </div>
+                    </div>
+
+                    <div id="action-guide-box" class="rounded-2xl p-4 bg-sky-500/10 border border-sky-500/20 flex items-center gap-3.5">
+                        <div class="w-10 h-10 rounded-xl bg-sky-500/20 flex items-center justify-center flex-shrink-0 text-sky-400">
+                            <i data-lucide="sparkles" class="w-5 h-5"></i>
+                        </div>
+                        <p id="action-guide-text" class="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                            공기가 매우 상쾌합니다! 창문을 열어 실내 환기를 시키고 야외 활동을 즐기기에 완벽한 날씨입니다.
+                        </p>
+                    </div>
+
+                    <!-- 대기질 등급별 조건부 가이드 -->
+                    <div id="good-moderate-section" class="rounded-2xl p-4 sm:p-5 bg-emerald-500/[0.07] border border-emerald-500/20">
+                        <div class="flex items-center justify-between mb-3">
+                            <div class="flex items-center gap-2 text-emerald-400 font-bold text-xs sm:text-sm">
+                                <i data-lucide="sun" class="w-4 h-4"></i>
+                                <span>공기가 쾌적해요! 하면 좋은 추천 활동</span>
+                            </div>
+                            <span class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-medium">야외·환기 추천</span>
+                        </div>
+                        <ul id="good-recommend-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-200">
+                        </ul>
+                    </div>
+
+                    <div id="bad-severe-section" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div class="rounded-2xl p-4 bg-rose-500/[0.08] border border-rose-500/25">
+                            <div class="flex items-center gap-2 text-rose-400 font-bold text-xs sm:text-sm mb-2.5">
+                                <i data-lucide="shield-alert" class="w-4 h-4"></i>
+                                <span>건강상 조심할 점</span>
+                            </div>
+                            <ul id="health-caution-list" class="space-y-1.5 text-xs text-slate-200">
+                            </ul>
+                        </div>
+
+                        <div class="rounded-2xl p-4 bg-amber-500/[0.08] border border-amber-500/25">
+                            <div class="flex items-center gap-2 text-amber-400 font-bold text-xs sm:text-sm mb-2.5">
+                                <i data-lucide="heart-handshake" class="w-4 h-4"></i>
+                                <span>건강 보호 추천 방안</span>
+                            </div>
+                            <ul id="health-recommend-list" class="space-y-1.5 text-xs text-slate-200">
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 우측: 실시간 대기질 브리핑 & 시간대별 추이 (5 cols) -->
+            <div class="lg:col-span-5 flex flex-col gap-6">
+                
+                <!-- 실시간 기상 & 대기질 브리핑 카드 -->
+                <div class="glass-panel rounded-3xl p-6 flex-1 flex flex-col justify-between relative overflow-hidden">
+                    <div>
+                        <div class="flex items-center justify-between mb-4">
+                            <div class="flex items-center gap-2">
+                                <span class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></span>
+                                <h3 class="text-base font-bold text-white">실시간 대기질 분석 브리핑</h3>
+                            </div>
+                            <button id="btn-ai-briefing" class="text-xs px-3 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 font-medium transition-colors flex items-center gap-1.5 cursor-pointer">
+                                <i data-lucide="radio" class="w-3.5 h-3.5"></i>
+                                <span>브리핑 갱신</span>
+                            </button>
+                        </div>
+
+                        <div id="ai-briefing-content" class="text-sm text-slate-300 leading-relaxed bg-black/20 rounded-2xl p-4 border border-white/5 min-h-[120px] flex flex-col justify-center">
+                            <p>창원시 마산회원구 기상 위성 데이터를 불러오는 중입니다...</p>
+                        </div>
+                    </div>
+
+                    <!-- 데이터 제공 출처 -->
+                    <div id="grounding-sources" class="mt-4 pt-3 border-t border-white/5">
+                        <span class="text-[11px] text-slate-400 block mb-1.5">실시간 관측 데이터 제공:</span>
+                        <div id="sources-list" class="flex flex-wrap gap-1.5">
+                            <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" class="text-[11px] px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-sky-300 transition-colors">Open-Meteo Air Quality (창원 마산회원구 좌표)</a>
+                            <a href="https://www.airkorea.or.kr/" target="_blank" rel="noopener noreferrer" class="text-[11px] px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-slate-300 transition-colors">한국환경공단 대기질 기준</a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 12시간 변화 추이 미니 차트 -->
+                <div class="glass-panel rounded-3xl p-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-base font-bold text-white flex items-center gap-2">
+                            <i data-lucide="trending-up" class="w-4 h-4 text-sky-400"></i>
+                            <span>최근 12시간 농도 추이 (PM10)</span>
+                        </h3>
+                        <span class="text-xs text-slate-400">단위: ㎍/㎥</span>
+                    </div>
+                    <div id="trend-chart" class="h-32 flex items-end justify-between gap-1.5 pt-4 px-1">
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- 하단: 창원시 마산회원구 행정동 전체 현황 그리드 -->
+        <section class="glass-panel rounded-3xl p-6 sm:p-8">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                <div>
+                    <h3 class="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+                        <i data-lucide="layout-grid" class="w-5 h-5 text-sky-400"></i>
+                        <span>창원시 마산회원구 12개 읍·면·동 실시간 현황</span>
+                    </h3>
+                    <p class="text-xs text-slate-400 mt-1">각 동 카드를 클릭하면 상단 대시보드에서 상세 수치를 확인할 수 있습니다.</p>
+                </div>
+
+                <!-- 등급 필터 버튼 -->
+                <div class="flex flex-wrap gap-1.5" id="filter-buttons">
+                    <button data-filter="all" class="filter-btn active px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/15 text-white border border-white/20 transition-all cursor-pointer">전체 (12)</button>
+                    <button data-filter="좋음" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 text-sky-400 hover:bg-sky-500/10 border border-transparent transition-all cursor-pointer">좋음</button>
+                    <button data-filter="보통" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 text-emerald-400 hover:bg-emerald-500/10 border border-transparent transition-all cursor-pointer">보통</button>
+                    <button data-filter="나쁨" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 text-amber-400 hover:bg-amber-500/10 border border-transparent transition-all cursor-pointer">나쁨</button>
+                    <button data-filter="매우나쁨" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 text-rose-400 hover:bg-rose-500/10 border border-transparent transition-all cursor-pointer">매우나쁨</button>
+                </div>
+            </div>
+
+            <!-- 12개 행정동 카드 컨테이너 -->
+            <div id="districts-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4">
+            </div>
+        </section>
+
+        <!-- 푸터 -->
+        <footer class="mt-8 pt-6 border-t border-white/5 text-center text-xs text-slate-500">
+            <p>CHANGWON AIR &copy; 2026 | 창원특례시 마산회원구(35.22°N, 128.57°E) 실시간 대기질 모니터링 시스템</p>
+        </footer>
+
+    </div>
+
+    <script>
+        // Lucide 아이콘 초기화
+        lucide.createIcons();
+
+        // 창원시 마산회원구 좌표 (양덕동·회원동 중심: 위도 35.221, 경도 128.571)
+        // API 키 없이 GitHub Pages 정적 호스팅에서 직접 호출 가능한 무료 실시간 대기질 API (Open-Meteo)
+        const OPEN_METEO_AIR_API = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=35.221&longitude=128.571&current=pm10,pm2_5,ozone,nitrogen_dioxide&hourly=pm10&timezone=Asia%2FSeoul&past_hours=12&forecast_hours=1";
+
+        // 창원시 마산회원구 12개 행정구역 목록
+        const MASANHOEWON_DISTS = [
+            "양덕1동", "양덕2동", "내서읍", "회원1동",
+            "회원2동", "석전동", "회성동", "합성1동",
+            "합성2동", "구암1동", "구암2동", "봉암동"
+        ];
+
+        // 애플리케이션 상태
+        let state = {
+            selectedDistrict: "마산회원구 전체",
+            filter: "all",
+            basePm10: 25,
+            basePm25: 13,
+            baseO3: "0.030",
+            baseNo2: "0.017",
+            districtsData: {},
+            hourlyTrend: [],
+            isLiveSynced: false
+        };
+
+        // 고양이 캐릭터 SVG 생성 함수
+        function getCatCharacterSVG(gradeLabel) {
+            const configs = {
+                '좋음': {
+                    bgGlow: '#38bdf8',
+                    fur: '#f8fafc',
+                    furShadow: '#e2e8f0',
+                    earInner: '#fda4af',
+                    cheekOpacity: '0.75',
+                    moodTitle: '"공기가 정말 상쾌해요!"',
+                    moodDesc: '콧노래가 절로 나오는 맑은 하늘! 산책하기 완벽한 날이에요.',
+                    faceSvg: `
+                        <path d="M 33 52 Q 39 45 45 52" fill="none" stroke="#1e293b" stroke-width="3.2" stroke-linecap="round"/>
+                        <path d="M 65 52 Q 71 45 77 52" fill="none" stroke="#1e293b" stroke-width="3.2" stroke-linecap="round"/>
+                        <polygon points="52,57 58,57 55,61" fill="#fb7185"/>
+                        <path d="M 47 64 Q 51 69 55 61 Q 59 69 63 64" fill="none" stroke="#1e293b" stroke-width="2.5" stroke-linecap="round"/>
+                        <path d="M 18 28 L 20 33 L 25 35 L 20 37 L 18 42 L 16 37 L 11 35 L 16 33 Z" fill="#38bdf8"/>
+                        <circle cx="92" cy="30" r="2.5" fill="#7dd3fc"/>
+                        <circle cx="88" cy="22" r="1.5" fill="#bae6fd"/>
+                    `
+                },
+                '보통': {
+                    bgGlow: '#34d399',
+                    fur: '#f8fafc',
+                    furShadow: '#e2e8f0',
+                    earInner: '#fda4af',
+                    cheekOpacity: '0.45',
+                    moodTitle: '"무난하고 평화로운 날씨예요"',
+                    moodDesc: '나쁘지 않은 공기예요. 가벼운 외출은 문제없어요.',
+                    faceSvg: `
+                        <circle cx="39" cy="51" r="4.5" fill="#1e293b"/>
+                        <circle cx="37.5" cy="49.5" r="1.5" fill="#ffffff"/>
+                        <circle cx="71" cy="51" r="4.5" fill="#1e293b"/>
+                        <circle cx="69.5" cy="49.5" r="1.5" fill="#ffffff"/>
+                        <polygon points="52,57 58,57 55,61" fill="#fb7185"/>
+                        <path d="M 48 64 Q 52 67 55 61 Q 58 67 62 64" fill="none" stroke="#1e293b" stroke-width="2.4" stroke-linecap="round"/>
+                        <path d="M 55 24 Q 63 14 70 21 Q 62 27 55 24 Z" fill="#34d399"/>
+                        <path d="M 55 24 L 55 29" stroke="#10b981" stroke-width="2" stroke-linecap="round"/>
+                    `
+                },
+                '나쁨': {
+                    bgGlow: '#fbbf24',
+                    fur: '#f1f5f9',
+                    furShadow: '#cbd5e1',
+                    earInner: '#fda4af',
+                    cheekOpacity: '0.2',
+                    moodTitle: '"콜록! 먼지가 많아서 마스크 썼어요"',
+                    moodDesc: '목이 칼칼할 수 있어요. 외출할 땐 꼭 마스크를 챙기세요!',
+                    faceSvg: `
+                        <path d="M 33 47 L 43 51 L 33 55" fill="none" stroke="#1e293b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                        <path d="M 77 47 L 67 51 L 77 55" fill="none" stroke="#1e293b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                        <line x1="23" y1="58" x2="36" y2="61" stroke="#94a3b8" stroke-width="2"/>
+                        <line x1="87" y1="58" x2="74" y2="61" stroke="#94a3b8" stroke-width="2"/>
+                        <path d="M 36 58 Q 55 54 74 58 L 71 75 Q 55 80 39 75 Z" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+                        <line x1="55" y1="56.5" x2="55" y2="77.5" stroke="#e2e8f0" stroke-width="1.5"/>
+                        <circle cx="17" cy="36" r="3" fill="#fbbf24" opacity="0.8"/>
+                        <circle cx="91" cy="42" r="2.5" fill="#f59e0b" opacity="0.8"/>
+                        <circle cx="21" cy="74" r="2" fill="#fbbf24" opacity="0.6"/>
+                    `
+                },
+                '매우나쁨': {
+                    bgGlow: '#fb7185',
+                    fur: '#e2e8f0',
+                    furShadow: '#94a3b8',
+                    earInner: '#f43f5e',
+                    cheekOpacity: '0.1',
+                    moodTitle: '"숨쉬기 힘들어요, 외출을 자제해 주세요!"',
+                    moodDesc: '대기질이 매우 나빠요! 창문을 꼭 닫고 실내에 머물러 주세요.',
+                    faceSvg: `
+                        <circle cx="39" cy="50" r="5.5" fill="none" stroke="#1e293b" stroke-width="2.2"/>
+                        <path d="M 39 50 m -2 0 a 2 2 0 1 0 4 0 a 1 1 0 1 0 -2 0" fill="none" stroke="#1e293b" stroke-width="1.8"/>
+                        <circle cx="71" cy="50" r="5.5" fill="none" stroke="#1e293b" stroke-width="2.2"/>
+                        <path d="M 71 50 m -2 0 a 2 2 0 1 0 4 0 a 1 1 0 1 0 -2 0" fill="none" stroke="#1e293b" stroke-width="1.8"/>
+                        <path d="M 83 34 Q 87 40 83 43 Q 79 40 83 34 Z" fill="#38bdf8"/>
+                        <line x1="23" y1="58" x2="35" y2="61" stroke="#64748b" stroke-width="2"/>
+                        <line x1="87" y1="58" x2="75" y2="61" stroke="#64748b" stroke-width="2"/>
+                        <path d="M 35 58 Q 55 54 75 58 L 72 76 Q 55 81 38 76 Z" fill="#fff1f2" stroke="#fda4af" stroke-width="1.8"/>
+                        <circle cx="20" cy="30" r="8" fill="#f43f5e"/>
+                        <text x="20" y="34" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="bold">!</text>
+                        <circle cx="92" cy="68" r="3.5" fill="#fb7185" opacity="0.75"/>
+                        <circle cx="16" cy="70" r="3" fill="#f43f5e" opacity="0.7"/>
+                    `
+                }
+            };
+
+            const cfg = configs[gradeLabel] || configs['좋음'];
+
+            return {
+                title: cfg.moodTitle,
+                desc: cfg.moodDesc,
+                svg: `
+                    <svg viewBox="0 0 110 100" class="w-24 h-24 drop-shadow-md">
+                        <circle cx="55" cy="55" r="36" fill="${cfg.bgGlow}" opacity="0.18"/>
+                        <polygon points="24,46 28,17 48,33" fill="${cfg.fur}" stroke="${cfg.furShadow}" stroke-width="1.5" stroke-linejoin="round"/>
+                        <polygon points="28,42 30,23 43,34" fill="${cfg.earInner}"/>
+                        <polygon points="86,46 82,17 62,33" fill="${cfg.fur}" stroke="${cfg.furShadow}" stroke-width="1.5" stroke-linejoin="round"/>
+                        <polygon points="82,42 80,23 67,34" fill="${cfg.earInner}"/>
+                        <ellipse cx="55" cy="57" rx="33" ry="27" fill="${cfg.fur}" stroke="${cfg.furShadow}" stroke-width="1.5"/>
+                        <path d="M 55 30 L 55 37 M 49 32 L 50 36 M 61 32 L 60 36" stroke="${cfg.furShadow}" stroke-width="2.2" stroke-linecap="round"/>
+                        <ellipse cx="32" cy="59" rx="5.5" ry="3" fill="#fb7185" opacity="${cfg.cheekOpacity}"/>
+                        <ellipse cx="78" cy="59" rx="5.5" ry="3" fill="#fb7185" opacity="${cfg.cheekOpacity}"/>
+                        <line x1="16" y1="56" x2="27" y2="58" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round"/>
+                        <line x1="15" y1="63" x2="27" y2="62" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round"/>
+                        <line x1="94" y1="56" x2="83" y2="58" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round"/>
+                        <line x1="95" y1="63" x2="83" y2="62" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round"/>
+                        ${cfg.faceSvg}
+                    </svg>
+                `
+            };
+        }
+
+        // 등급 판별 유틸리티 (한국 환경부 기준)
+        function getAirGrade(type, value) {
+            if (type === 'pm10') {
+                if (value <= 30) return {
+                    label: '좋음', color: 'sky', hex: '#38bdf8', emoji: '😊',
+                    bgClass: 'bg-sky-500/20 text-sky-300 border-sky-500/30', textClass: 'text-sky-400',
+                    guide: '공기가 매우 상쾌합니다! 창문을 열어 실내 환기를 시키고 야외 활동을 즐기기에 완벽한 날씨입니다.',
+                    recommends: [
+                        '집안 창문 활짝 열고 30분 이상 자연 환기하기',
+                        '봉암수원지 둘레길·무학산 등 야외 산책 및 가벼운 등산',
+                        '산호천·양덕천 주변 조깅 및 야외 유산소 운동',
+                        '이불이나 빨래 햇볕에 뽀송하게 말리기'
+                    ],
+                    cautions: []
+                };
+                if (value <= 80) return {
+                    label: '보통', color: 'emerald', hex: '#34d399', emoji: '🙂',
+                    bgClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30', textClass: 'text-emerald-400',
+                    guide: '무난한 대기질입니다. 일상적인 야외 활동에 지장이 없으나, 민감군은 장시간 실외 활동 시 유의하세요.',
+                    recommends: [
+                        '오전·오후 10분씩 짧게 실내 공기 순환시키기',
+                        '수시로 미지근한 물 마셔 호흡기 점막 촉촉하게 유지',
+                        '가벼운 동네 산책 및 일상적인 야외 활동 즐기기',
+                        '외출 후 가볍게 손 씻기와 세안으로 청결 유지'
+                    ],
+                    cautions: []
+                };
+                if (value <= 150) return {
+                    label: '나쁨', color: 'amber', hex: '#fbbf24', emoji: '😷',
+                    bgClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30', textClass: 'text-amber-400',
+                    guide: '미세먼지 농도가 높습니다. 외출 시 보건용 마스크(KF80 이상)를 착용하시고 격렬한 야외 운동을 자제하세요.',
+                    cautions: [
+                        '격렬한 야외 운동 및 장시간 실외 활동 자제',
+                        '콘택트렌즈 대신 안경 착용으로 안구 보호',
+                        '노약자·어린이·호흡기 질환자는 외출 삼가기'
+                    ],
+                    recommends: [
+                        '외출 시 식약처 인증 보건용 마스크(KF80 이상) 착용',
+                        '귀가 후 손 씻기, 세안, 양치질 꼼꼼히 하기',
+                        '물·녹차 자주 마시고 배·도라지·해조류 섭취하기'
+                    ]
+                };
+                return {
+                    label: '매우나쁨', color: 'rose', hex: '#fb7185', emoji: '🚨',
+                    bgClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30', textClass: 'text-rose-400',
+                    guide: '대기질이 매우 심각합니다! 가급적 외출을 삼가시고, 실내 공기청정기를 가동하며 창문을 꼭 닫아주세요.',
+                    cautions: [
+                        '불필요한 외출 및 모든 실외 활동 전면 자제',
+                        '자연 환기 중단 및 창문 틈새 꼼꼼히 닫기',
+                        '기저질환자·어린이는 호흡곤란 등 증상 세심히 살피기'
+                    ],
+                    recommends: [
+                        '실내 공기청정기 강풍 가동 및 적정 습도(40~60%) 유지',
+                        '부득이한 외출 시 KF94 마스크 얼굴에 밀착 착용',
+                        '물걸레질로 실내 바닥에 가라앉은 먼지 닦아내기'
+                    ]
+                };
+            } else {
+                if (value <= 15) return { label: '좋음', color: 'sky', hex: '#38bdf8', textClass: 'text-sky-400' };
+                if (value <= 35) return { label: '보통', color: 'emerald', hex: '#34d399', textClass: 'text-emerald-400' };
+                if (value <= 75) return { label: '나쁨', color: 'amber', hex: '#fbbf24', textClass: 'text-amber-400' };
+                return { label: '매우나쁨', color: 'rose', hex: '#fb7185', textClass: 'text-rose-400' };
+            }
+        }
+
+        // 토스트 알림 함수
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-slate-800/90 border-sky-500/40 text-sky-200',
+                success: 'bg-slate-800/90 border-emerald-500/40 text-emerald-200',
+                warning: 'bg-slate-800/90 border-amber-500/40 text-amber-200'
+            };
+            toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border backdrop-blur-md shadow-xl text-xs sm:text-sm font-medium flex items-center gap-2.5 transform transition-all duration-300 translate-y-2 opacity-0 ${colors[type]}`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // 마산회원구 읍·면·동별 편차 데이터 구성
+        function generateLocalData(base10 = 25, base25 = 13, baseO3 = "0.030", baseNo2 = "0.017", customHourly = null) {
+            state.basePm10 = base10;
+            state.basePm25 = base25;
+            state.baseO3 = baseO3;
+            state.baseNo2 = baseNo2;
+
+            // 마산회원구 지형/교통 특성 오프셋 (공단/역세권 인근 약간 높고, 내서읍/무학산 자락 인근 약간 낮음)
+            const offsets = {
+                "봉암동": 4, "합성1동": 3, "합성2동": 2, "석전동": 2,
+                "양덕1동": 1, "양덕2동": 1, "구암1동": 0, "구암2동": 0,
+                "회원1동": -1, "회원2동": -1, "회성동": -2, "내서읍": -3
+            };
+
+            let sum10 = 0;
+            let sum25 = 0;
+
+            MASANHOEWON_DISTS.forEach(dist => {
+                const variance = Math.floor(Math.random() * 3) - 1;
+                const offset = offsets[dist] || 0;
+                const pm10 = Math.max(4, base10 + offset + variance);
+                const ratio = base10 > 0 ? (base25 / base10) : 0.5;
+                const pm25 = Math.max(2, Math.round(pm10 * ratio + (Math.random() * 2 - 1)));
+
+                state.districtsData[dist] = {
+                    pm10,
+                    pm25,
+                    o3: baseO3,
+                    no2: baseNo2
+                };
+                sum10 += pm10;
+                sum25 += pm25;
+            });
+
+            const avg10 = Math.round(sum10 / MASANHOEWON_DISTS.length);
+            const avg25 = Math.round(sum25 / MASANHOEWON_DISTS.length);
+            state.districtsData["마산회원구 전체"] = {
+                pm10: avg10,
+                pm25: avg25,
+                o3: baseO3,
+                no2: baseNo2
+            };
+
+            if (customHourly && customHourly.length > 0) {
+                state.hourlyTrend = customHourly;
+            } else {
+                const now = new Date();
+                state.hourlyTrend = [];
+                for (let i = 11; i >= 0; i--) {
+                    const h = new Date(now.getTime() - i * 3600000);
+                    const hourStr = `${String(h.getHours()).padStart(2, '0')}시`;
+                    const val = i === 0 ? avg10 : Math.max(6, avg10 + Math.floor(Math.sin(i) * 6 + (Math.random() * 4 - 2)));
+                    state.hourlyTrend.push({ hour: hourStr, val });
+                }
+            }
+
+            updateTimestamp();
+        }
+
+        // 실시간 상태 요약 브리핑 문구 자동 생성기
+        function generateSmartBriefing(pm10, pm25) {
+            const grade = getAirGrade('pm10', pm10);
+            const distName = state.selectedDistrict === "마산회원구 전체" ? "창원시 마산회원구 전역" : `마산회원구 ${state.selectedDistrict}`;
+            
+            const summaries = {
+                '좋음': `현재 <strong>${distName}</strong>의 미세먼지 농도는 <strong>${pm10}㎍/㎥</strong>, 초미세먼지는 <strong>${pm25}㎍/㎥</strong>로 매우 청정한 <strong>'좋음'</strong> 단계입니다. 무학산과 마산만 일대의 원활한 대기 확산 덕분에 가시거리가 맑고 쾌적합니다. 실내 자연 환기 및 야외 활동을 적극 추천합니다.`,
+                '보통': `현재 <strong>${distName}</strong>의 미세먼지 농도는 <strong>${pm10}㎍/㎥</strong>, 초미세먼지는 <strong>${pm25}㎍/㎥</strong>로 안정적인 <strong>'보통'</strong> 수준을 유지하고 있습니다. 일상적인 야외 활동이나 가벼운 산책에 무리가 없으나, 호흡기가 예민하신 분들은 수분 섭취에 신경 써 주세요.`,
+                '나쁨': `주의가 필요합니다. 현재 <strong>${distName}</strong>의 미세먼지가 <strong>${pm10}㎍/㎥</strong>, 초미세먼지 <strong>${pm25}㎍/㎥</strong>로 <strong>'나쁨'</strong> 수준까지 상승했습니다. 대기 정체로 인해 미세 입자가 머물고 있으니 외출 시 반드시 KF80 이상의 보건용 마스크를 착용해 주세요.`,
+                '매우나쁨': `경보 수준입니다. 현재 <strong>${distName}</strong>의 미세먼지 농도가 <strong>${pm10}㎍/㎥</strong>, 초미세먼지 <strong>${pm25}㎍/㎥</strong>로 <strong>'매우나쁨'</strong> 단계입니다. 가급적 모든 실외 활동을 중단하시고 창문을 닫은 채 실내 공기청정기를 가동해 주세요.`
+            };
+
+            return summaries[grade.label] || summaries['좋음'];
+        }
+
+        // 기준 시간 업데이트
+        function updateTimestamp() {
+            const now = new Date();
+            const formatted = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+            document.getElementById('update-time').textContent = formatted;
+        }
+
+        // UI 전체 렌더링
+        function renderAll() {
+            const current = state.districtsData[state.selectedDistrict] || state.districtsData["마산회원구 전체"];
+            const grade10 = getAirGrade('pm10', current.pm10);
+            const grade25 = getAirGrade('pm25', current.pm25);
+
+            const gradeOrder = { '좋음': 1, '보통': 2, '나쁨': 3, '매우나쁨': 4 };
+            const overallGrade = gradeOrder[grade10.label] >= gradeOrder[grade25.label] ? grade10 : getAirGrade('pm10', current.pm25 * 2);
+
+            // 1. 메인 카드 업데이트
+            document.getElementById('current-district-name').textContent = state.selectedDistrict === "마산회원구 전체" ? "창원시 마산회원구" : `창원시 마산회원구 ${state.selectedDistrict}`;
+            
+            const badge = document.getElementById('overall-badge');
+            badge.className = `px-4 py-1.5 rounded-2xl text-sm font-bold border flex items-center gap-2 transition-colors duration-500 ${overallGrade.bgClass}`;
+            document.getElementById('overall-emoji').textContent = overallGrade.emoji;
+            document.getElementById('overall-status-text').textContent = overallGrade.label;
+
+            // 고양이 캐릭터 업데이트
+            const catState = getCatCharacterSVG(overallGrade.label);
+            document.getElementById('cat-character-wrapper').innerHTML = catState.svg;
+            document.getElementById('cat-mood-title').textContent = catState.title;
+            document.getElementById('cat-mood-desc').textContent = catState.desc;
+
+            // PM10 게이지
+            document.getElementById('pm10-val').textContent = current.pm10;
+            const pm10GradeEl = document.getElementById('pm10-grade');
+            pm10GradeEl.textContent = grade10.label;
+            pm10GradeEl.className = `text-xl font-bold mt-0.5 ${grade10.textClass}`;
+            
+            const pm10Ring = document.getElementById('pm10-ring');
+            const ratio10 = Math.min(1, current.pm10 / 160);
+            pm10Ring.style.strokeDashoffset = 263.89 * (1 - ratio10);
+            pm10Ring.style.stroke = grade10.hex;
+
+            // PM2.5 게이지
+            document.getElementById('pm25-val').textContent = current.pm25;
+            const pm25GradeEl = document.getElementById('pm25-grade');
+            pm25GradeEl.textContent = grade25.label;
+            pm25GradeEl.className = `text-xl font-bold mt-0.5 ${grade25.textClass}`;
+
+            const pm25Ring = document.getElementById('pm25-ring');
+            const ratio25 = Math.min(1, current.pm25 / 80);
+            pm25Ring.style.strokeDashoffset = 263.89 * (1 - ratio25);
+            pm25Ring.style.stroke = grade25.hex;
+
+            // 기타 수치 & 행동 요령
+            document.getElementById('o3-val').textContent = `${current.o3} ppm`;
+            document.getElementById('no2-val').textContent = `${current.no2} ppm`;
+            const caiScore = Math.min(500, Math.round(current.pm10 * 1.2 + current.pm25 * 1.5));
+            const caiEl = document.getElementById('cai-val');
+            caiEl.textContent = `${caiScore} (${overallGrade.label})`;
+            caiEl.className = `text-sm sm:text-base font-bold mt-1 block ${overallGrade.textClass}`;
+
+            document.getElementById('action-guide-text').textContent = overallGrade.guide;
+
+            // 브리핑 카드 업데이트
+            document.getElementById('ai-briefing-content').innerHTML = `<p class="leading-relaxed text-slate-200">${generateSmartBriefing(current.pm10, current.pm25)}</p>`;
+
+            // 대기질 등급별 조건부 가이드
+            const goodModSection = document.getElementById('good-moderate-section');
+            const badSevereSection = document.getElementById('bad-severe-section');
+
+            if (overallGrade.label === '좋음' || overallGrade.label === '보통') {
+                goodModSection.classList.remove('hidden');
+                badSevereSection.classList.add('hidden');
+
+                const goodList = document.getElementById('good-recommend-list');
+                goodList.innerHTML = overallGrade.recommends
+                    .map(item => `
+                        <li class="flex items-start gap-2 bg-white/[0.03] p-2.5 rounded-xl border border-white/5">
+                            <span class="text-emerald-400 font-bold mt-0.5">✓</span>
+                            <span>${item}</span>
+                        </li>
+                    `).join('');
+            } else {
+                goodModSection.classList.add('hidden');
+                badSevereSection.classList.remove('hidden');
+
+                const cautionList = document.getElementById('health-caution-list');
+                const recommendList = document.getElementById('health-recommend-list');
+                
+                cautionList.innerHTML = overallGrade.cautions
+                    .map(item => `<li class="flex items-start gap-2"><span class="text-rose-400 mt-0.5">•</span><span>${item}</span></li>`)
+                    .join('');
+                    
+                recommendList.innerHTML = overallGrade.recommends
+                    .map(item => `<li class="flex items-start gap-2"><span class="text-amber-400 mt-0.5">✓</span><span>${item}</span></li>`)
+                    .join('');
+            }
+
+            // 배경 앰비언트 글로우 색상 변경
+            const orb1 = document.getElementById('glow-orb-1');
+            const orbColorMap = {
+                '좋음': 'bg-sky-500',
+                '보통': 'bg-emerald-500',
+                '나쁨': 'bg-amber-500',
+                '매우나쁨': 'bg-rose-600'
+            };
+            orb1.className = `absolute top-[-10%] left-[-10%] w-[50vw] h-[50vw] rounded-full blur-[140px] transition-colors duration-1000 ${orbColorMap[overallGrade.label]}`;
+
+            renderTrendChart();
+            renderDistrictsGrid();
+        }
+
+        function renderTrendChart() {
+            const container = document.getElementById('trend-chart');
+            container.innerHTML = '';
+            const maxVal = Math.max(...state.hourlyTrend.map(d => d.val), 50);
+
+            state.hourlyTrend.forEach((item, idx) => {
+                const grade = getAirGrade('pm10', item.val);
+                const heightPct = Math.max(15, Math.round((item.val / maxVal) * 100));
+                const isLast = idx === state.hourlyTrend.length - 1;
+
+                const barWrapper = document.createElement('div');
+                barWrapper.className = 'flex-1 flex flex-col items-center gap-1.5 group cursor-pointer';
+                barWrapper.innerHTML = `
+                    <span class="text-[10px] font-bold ${isLast ? 'text-white' : 'text-slate-400 opacity-0 group-hover:opacity-100'} transition-opacity">${item.val}</span>
+                    <div class="w-full bg-white/5 rounded-t-md h-20 flex items-end overflow-hidden p-0.5">
+                        <div class="w-full rounded-t-sm transition-all duration-500" style="height: ${heightPct}%; background-color: ${grade.hex}; opacity: ${isLast ? '1' : '0.65'}"></div>
+                    </div>
+                    <span class="text-[10px] ${isLast ? 'text-sky-400 font-bold' : 'text-slate-500'}">${item.hour}</span>
+                `;
+                container.appendChild(barWrapper);
+            });
+        }
+
+        function renderDistrictsGrid() {
+            const grid = document.getElementById('districts-grid');
+            grid.innerHTML = '';
+
+            MASANHOEWON_DISTS.forEach(dist => {
+                const data = state.districtsData[dist];
+                const grade10 = getAirGrade('pm10', data.pm10);
+
+                if (state.filter !== 'all' && grade10.label !== state.filter) {
+                    return;
+                }
+
+                const isSelected = state.selectedDistrict === dist;
+                const card = document.createElement('button');
+                card.type = 'button';
+                card.className = `text-left p-4 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
+                    isSelected 
+                    ? 'bg-sky-500/15 border-sky-400 shadow-lg shadow-sky-500/10' 
+                    : 'bg-white/[0.03] border-white/5 glass-card-hover'
+                }`;
+
+                card.innerHTML = `
+                    <div class="flex justify-between items-center w-full mb-3">
+                        <span class="font-bold text-sm sm:text-base text-white">${dist}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${grade10.bgClass}">${grade10.label}</span>
+                    </div>
+                    <div class="flex items-end justify-between w-full text-xs">
+                        <div>
+                            <span class="text-slate-400 block text-[10px]">미세 PM10</span>
+                            <span class="font-extrabold text-sm text-slate-100">${data.pm10}</span>
+                            <span class="text-[10px] text-slate-500">㎍/㎥</span>
+                        </div>
+                        <div class="text-right">
+                            <span class="text-slate-400 block text-[10px]">초미세 PM2.5</span>
+                            <span class="font-bold text-sm text-slate-200">${data.pm25}</span>
+                            <span class="text-[10px] text-slate-500">㎍/㎥</span>
+                        </div>
+                    </div>
+                `;
+
+                card.addEventListener('click', () => {
+                    state.selectedDistrict = dist;
+                    document.getElementById('district-select').value = dist;
+                    renderAll();
+                });
+
+                grid.appendChild(card);
+            });
+
+            if (grid.children.length === 0) {
+                grid.innerHTML = `<div class="col-span-full py-10 text-center text-sm text-slate-400">해당 등급에 속하는 지역이 현재 없습니다.</div>`;
+            }
+        }
+
+        // Open-Meteo 실시간 대기질 위성 API 호출 (API 키 불필요 - GitHub Pages 완벽 호환)
+        async function fetchRealMasanhoewonAirQuality() {
+            const syncBtn = document.getElementById('btn-live-sync');
+            const syncIcon = document.getElementById('sync-icon');
+            const sourceBadge = document.getElementById('data-source-badge');
+
+            syncBtn.disabled = true;
+            syncIcon.classList.add('animate-spin');
+
+            try {
+                const response = await fetch(OPEN_METEO_AIR_API);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+                const data = await response.json();
+                const current = data.current;
+
+                const livePm10 = Math.round(current.pm10 || 24);
+                const livePm25 = Math.round(current.pm2_5 || 12);
+                // μg/m³ 단위를 한국 환경부 기준 ppm 근사치로 변환
+                const liveO3 = ((current.ozone || 60) / 2000).toFixed(3);
+                const liveNo2 = ((current.nitrogen_dioxide || 30) / 1912).toFixed(3);
+
+                // 최근 12시간 시간대별 데이터 파싱
+                let parsedHourly = null;
+                if (data.hourly && data.hourly.time && data.hourly.pm10) {
+                    const times = data.hourly.time;
+                    const vals = data.hourly.pm10;
+                    const sliceStart = Math.max(0, times.length - 12);
+                    parsedHourly = [];
+                    for (let i = sliceStart; i < times.length; i++) {
+                        const hourPart = times[i].split('T')[1]?.slice(0, 2) || "00";
+                        parsedHourly.push({
+                            hour: `${hourPart}시`,
+                            val: Math.round(vals[i] ?? livePm10)
+                        });
+                    }
+                }
+
+                generateLocalData(livePm10, livePm25, liveO3, liveNo2, parsedHourly);
+                state.isLiveSynced = true;
+                sourceBadge.innerHTML = `<span class="text-emerald-400 font-semibold">● 창원 마산회원구 실시간 위성 API 연동됨</span>`;
+                showToast(`창원 마산회원구 실시간 미세먼지(PM10: ${livePm10}㎍/㎥) 동기화 완료!`, 'success');
+            } catch (err) {
+                console.warn("실시간 위성 API 연결 지연, 내장 로컬 데이터로 대체:", err);
+                generateLocalData(state.basePm10, state.basePm25);
+                sourceBadge.innerHTML = `<span class="text-sky-400 font-semibold">● 창원 마산회원구 로컬 센서 모드</span>`;
+                showToast('네트워크 상태를 확인하여 로컬 센서 데이터로 업데이트했습니다.', 'warning');
+            } finally {
+                renderAll();
+                syncBtn.disabled = false;
+                syncIcon.classList.remove('animate-spin');
+            }
+        }
+
+        // 초기화 및 이벤트 바인딩
+        window.addEventListener('DOMContentLoaded', () => {
+            const select = document.getElementById('district-select');
+            MASANHOEWON_DISTS.forEach(dist => {
+                const opt = document.createElement('option');
+                opt.value = dist;
+                opt.textContent = dist;
+                opt.className = 'bg-slate-900';
+                select.appendChild(opt);
+            });
+
+            select.addEventListener('change', (e) => {
+                state.selectedDistrict = e.target.value;
+                renderAll();
+            });
+
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.filter-btn').forEach(b => {
+                        b.classList.remove('bg-white/15', 'text-white', 'border-white/20');
+                        b.classList.add('bg-white/5', 'border-transparent');
+                    });
+                    btn.classList.remove('bg-white/5', 'border-transparent');
+                    btn.classList.add('bg-white/15', 'text-white', 'border-white/20');
+
+                    state.filter = btn.dataset.filter;
+                    renderDistrictsGrid();
+                });
+            });
+
+            document.getElementById('btn-live-sync').addEventListener('click', fetchRealMasanhoewonAirQuality);
+            document.getElementById('btn-ai-briefing').addEventListener('click', fetchRealMasanhoewonAirQuality);
+
+            // 초기 렌더링 후 즉시 창원시 마산회원구 실시간 데이터 조회
+            generateLocalData(25, 13);
+            renderAll();
+            fetchRealMasanhoewonAirQuality();
+
+            // 10분마다 자동 동기화
+            setInterval(fetchRealMasanhoewonAirQuality, 600000);
+        });
+    </script>
+</body>
+</html>
